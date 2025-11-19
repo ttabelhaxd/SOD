@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rome Traffic Analysis System</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        .leaflet-heatmap-layer {
+            opacity: 0.6;
+        }
+    </style>
+    
+    <style>
+        .page-content {
+            display: none;
+        }
+        
+        .page-content.active {
+            display: flex;
+            flex: 1;
+        }
+        
+        .spinner {
+            border: 3px solid #f3f4f6;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .road-item:hover {
+            transform: translateX(5px);
+        }
+    </style>
+</head>
+<body >
+    <div id="app" class="flex flex-col h-screen">
+        <!-- Header -->
+        <header class="bg-white shadow-lg px-6 py-4">
+            <h1 class="text-2xl font-bold text-gray-800">Rome Traffic Analysis System</h1>
+            <p class="text-sm text-gray-600">Interactive webapp using geoserver and Leaflet</p>
+        </header>
+        
+        <!-- Navigation Tabs -->
+        <nav class="flex bg-gradient-to-r from-gray-100 to-gray-200 shadow-lg rounded-2xl p-2">
+  <button
+    class="nav-tab flex-1 px-6 py-3 text-gray-700 font-semibold rounded-xl transition-all duration-300 ease-in-out hover:bg-white hover:shadow-md border-b-4 border-transparent active-tab"
+    onclick="switchPage('traffic')"
+  >
+    🚦 Traffic Monitoring
+  </button>
+
+  <button
+    class="nav-tab flex-1 px-6 py-3 text-gray-700 font-semibold rounded-xl transition-all duration-300 ease-in-out hover:bg-white hover:shadow-md border-b-4 border-transparent"
+    onclick="switchPage('patterns')"
+  >
+    📊 Pattern Analysis
+  </button>
+
+  <button
+    class="nav-tab flex-1 px-6 py-3 text-gray-700 font-semibold rounded-xl transition-all duration-300 ease-in-out hover:bg-white hover:shadow-md border-b-4 border-transparent"
+    onclick="switchPage('routes')"
+  >
+    🗺️ Route Analysis
+  </button>
+
+  <button
+    class="nav-tab flex-1 px-6 py-3 text-gray-700 font-semibold rounded-xl transition-all duration-300 ease-in-out hover:bg-white hover:shadow-md border-b-4 border-transparent"
+    onclick="switchPage('inference')"
+  >
+    🧠 Road Inference
+  </button>
+</nav>
+        
+        <!-- Controls Bar -->
+        <div class="bg-white shadow-sm px-6 py-3 flex flex-wrap gap-4">
+            <div class="flex flex-col">
+                <label class="text-xs font-semibold text-gray-600 mb-1">GeoServer URL</label>
+                <input type="text" id="geoserverUrl" value="http://localhost:8000/geoserver" class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-64">
+            </div>
+            <div class="flex flex-col">
+                <label class="text-xs font-semibold text-gray-600 mb-1">Workspace</label>
+                <input type="text" id="workspace" value="rome" class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-32">
+            </div>
+            <div class="flex flex-col">
+                <label class="text-xs font-semibold text-gray-600 mb-1">Dataset</label>
+                <select id="datasetSelect" class="px-3 py-2 border border-gray-300 rounded-lg text-sm w-48 bg-white">
+                    <option value="taxi_points_corrected">Standard Dataset</option>
+                    <option value="taxi_points_corrected_million">Million Dataset (Large)</option>
+                </select>
+            </div>
+            <div class="flex flex-col">
+                <label class="text-xs font-semibold text-gray-600 mb-1">Start Date</label>
+                <input type="date" id="startDateInput" value="2014-02-01" class="px-3 py-2 border border-gray-300 rounded-lg text-sm">
+            </div>
+            <div class="flex flex-col">
+                <label class="text-xs font-semibold text-gray-600 mb-1">End Date</label>
+                <input type="date" id="endDateInput" value="2014-02-01" class="px-3 py-2 border border-gray-300 rounded-lg text-sm">
+            </div>
+            <div class="flex flex-col">
+                <label class="text-xs font-semibold text-gray-600 mb-1">Start Time</label>
+                <input type="time" id="startTimeInput" value="00:00" class="px-3 py-2 border border-gray-300 rounded-lg text-sm">
+            </div>
+            <div class="flex flex-col">
+                <label class="text-xs font-semibold text-gray-600 mb-1">End Time</label>
+                <input type="time" id="endTimeInput" value="01:00" class="px-3 py-2 border border-gray-300 rounded-lg text-sm">
+            </div>
+            <div class="flex items-end gap-2">
+                <button onclick="loadTrafficData()" class="px-4 py-2 bg-blue-600 text-white rounded-lg font-semibold hover:bg-blue-700 transition-colors">
+                    Load Data
+                </button>
+                <button onclick="toggleNodes()" class="px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                    Nodes
+                </button>
+                <button onclick="toggleTaxiPoints()" class="px-4 py-2 bg-yellow-600 text-white rounded-lg font-semibold hover:bg-yellow-700 transition-colors">
+                    Taxis
+                </button>
+                <button onclick="toggleHeatmap()" class="px-4 py-2 bg-red-600 text-white rounded-lg font-semibold hover:bg-red-700 transition-colors" title="Generate heatmap in Pattern Analysis tab first">
+                    Heatmap
+                </button>
+                <button onclick="testConnection()" class="px-4 py-2 bg-green-600 text-white rounded-lg font-semibold hover:bg-green-700 transition-colors">
+                    Test
+                </button>
+            </div>
+        </div>
+        
+        <!-- PAGE 1: Traffic Monitoring -->
+        <div id="page-traffic" class="page-content active overflow-hidden">
+            <div id="map" class="flex-1"></div>
+            
+            <!-- Sidebar -->
+            <aside class="w-96 bg-white shadow-xl overflow-y-auto">
+                <div class="p-6 border-b border-gray-200">
+                    <h3 class="text-lg font-bold text-gray-800 mb-4">Selected Road Details</h3>
+                    <div id="roadDetails" class="text-sm text-gray-600">
+                        Click on a road segment to view details
+                    </div>
+                </div>
+                
+                <div class="p-6 border-b border-gray-200">
+                    <h3 class="text-lg font-bold text-gray-800 mb-4">Top Traffic Roads</h3>
+                    <div id="roadList" class="space-y-2 text-sm text-gray-600">
+                        Load data to see traffic information
+                    </div>
+                </div>
+                
+                <div class="p-6">
+                    <h3 class="text-lg font-bold text-gray-800 mb-4">Layer Information</h3>
+                    <div class="text-xs text-gray-600">
+                        <p class="font-semibold mb-2">Available Layers:</p>
+                        <ul class="list-disc list-inside space-y-1 text-gray-500">
+                            <li>rome_edges (Road Network)</li>
+                            <li>rome_nodes (Intersections)</li>
+                            <li>taxi_points_corrected (GPS Points)</li>
+                        </ul>
+                    </div>
+                </div>
+            </aside>
+        </div>
+        
+        <!-- PAGE 2: Pattern Analysis -->
+        <div id="page-patterns" class="page-content overflow-y-auto p-8">
+    <div class="max-w-7xl mx-auto">
+        <h2 class="text-3xl font-bold text-gray-800 mb-8">📊 Traffic Pattern Analysis</h2>
+        
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <!-- Congestion Detection -->
+            <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                <h3 class="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    🚨 Congestion Detection
+                </h3>
+                <p class="text-gray-600 mb-4">Identify zones and time periods with high traffic density. Detect bottlenecks and recurring congestion patterns.</p>
+                <button onclick="analyzeCongestion()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                    Run Analysis
+                </button>
+                <div id="congestion-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+            </div>
+            
+            <!-- High Traffic Zones -->
+            <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                <h3 class="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    🔥 High Traffic Zones
+                </h3>
+                <p class="text-gray-600 mb-4">Generate heatmaps showing areas with highest vehicle concentration throughout the day.</p>
+                <button onclick="analyzeHotspots()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                    Generate Heatmap
+                </button>
+                <div id="hotspot-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+            </div>
+            
+            <!-- Temporal Patterns - Ocupa toda a largura (2 colunas) -->
+            <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow md:col-span-2">
+                <h3 class="text-xl font-bold text-gray-800 mb-3 flex items-center gap-2">
+                    ⏰ Temporal Patterns
+                </h3>
+                <p class="text-gray-600 mb-4">Analyze traffic patterns by hour, day of week, and identify rush hours and quiet periods.</p>
+                <button onclick="analyzeTemporalPatterns()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                    Analyze Patterns
+                </button>
+                <div id="temporal-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+            </div>
+        </div>
+    </div>
+</div>
+        
+        <!-- PAGE 3: Route Analysis -->
+        <div id="page-routes" class="page-content overflow-y-auto p-8">
+            <div class="max-w-7xl mx-auto">
+                <h2 class="text-3xl font-bold text-gray-800 mb-8">🛣️ Route & Itinerary Analysis</h2>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">🔄 Frequent Itineraries</h3>
+                        <p class="text-gray-600 mb-4">Identify the most common routes taken by taxis. Discover popular origin-destination pairs.</p>
+                        <button onclick="findFrequentRoutes()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                            Find Routes
+                        </button>
+                        <div id="routes-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">⚖️ Optimal vs Actual Routes</h3>
+                        <p class="text-gray-600 mb-4">Compare actual taxi routes with optimal shortest paths. Calculate detour percentages.</p>
+                        <button onclick="compareRoutes()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                            Compare Routes
+                        </button>
+                        <div id="comparison-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">🎯 O-D Matrix</h3>
+                        <p class="text-gray-600 mb-4">Generate origin-destination matrix showing trip patterns across different zones.</p>
+                        <button onclick="generateODMatrix()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                            Generate Matrix
+                        </button>
+                        <div id="od-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">📍 Pickup & Dropoff Points</h3>
+                        <p class="text-gray-600 mb-4">Identify commonly used building entry/exit points and popular taxi stands.</p>
+                        <button onclick="analyzePickupDropoff()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                            Analyze Points
+                        </button>
+                        <div id="pickup-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- PAGE 4: Road Inference -->
+        <div id="page-inference" class="page-content overflow-y-auto p-8">
+            <div class="max-w-7xl mx-auto">
+                <h2 class="text-3xl font-bold text-gray-800 mb-8">🔍 Road Network Inference</h2>
+                
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">↗️ One-way Street Detection</h3>
+                        <p class="text-gray-600 mb-4">Infer whether road segments are one-way or bidirectional based on taxi movement patterns.</p>
+                        <button onclick="detectOneWay()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                            Detect One-way
+                        </button>
+                        <div id="oneway-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">🚫 Turn Restrictions</h3>
+                        <p class="text-gray-600 mb-4">Identify prohibited turns and restricted movements at intersections based on observed behavior.</p>
+                        <button onclick="detectTurnRestrictions()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                            Find Restrictions
+                        </button>
+                        <div id="turns-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">🔗 Road Connectivity</h3>
+                        <p class="text-gray-600 mb-4">Analyze feasible transitions at junctions, roundabouts, and complex intersections.</p>
+                        <button onclick="analyzeConnectivity()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                            Analyze Connectivity
+                        </button>
+                        <div id="connectivity-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+                    </div>
+                    
+                    <div class="bg-white rounded-xl shadow-lg p-6 hover:shadow-xl transition-shadow">
+                        <h3 class="text-xl font-bold text-gray-800 mb-3">🚦 Speed Patterns</h3>
+                        <p class="text-gray-600 mb-4">Estimate typical speeds and identify speed zones based on observed vehicle velocities.</p>
+                        <button onclick="inferSpeedLimits()" class="w-full px-4 py-2 bg-gray-600 text-white rounded-lg font-semibold hover:bg-gray-700 transition-colors">
+                            Infer Speeds
+                        </button>
+                        <div id="speed-results" class="mt-4 bg-gray-50 rounded-lg p-4 hidden"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        
+    </div>
+    
+    <!-- Loading Indicator -->
+
+<div id="loading" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[9999] hidden">
+    <div class="bg-white rounded-xl shadow-2xl p-8">
+        <div class="spinner mx-auto mb-4"></div>
+        <p class="text-center text-gray-700 font-semibold">Loading data...</p>
+    </div>
+</div>
+
+    
+    <!-- Leaflet JS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+    
+    <!-- Leaflet.heat Plugin -->
+    <script src="https://cdn.jsdelivr.net/npm/leaflet.heat@0.2.0/dist/leaflet-heat.min.js"></script>
+    
+    <!-- Application Scripts - Load in order -->
+    <script>
+        // Check if scripts are loading
+        console.log('Loading application scripts...');
+    </script>
+    <script src="app.js"></script>
+    <script src="analysis.js"></script>
+
+    <script>
+        console.log('All scripts loaded');
+        console.log('analyzeHotspots available:', typeof analyzeHotspots !== 'undefined');
+    </script>
+</body>
+</html>
